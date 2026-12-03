@@ -22,8 +22,8 @@ import json
 from pathlib import Path
 import numpy as np
 
-_PARAMS_FILE = Path(__file__).resolve().parent / "params.json"
 
+_PARAMS_FILE = Path(__file__).resolve().parents[2] / "contract" / "params.json"
 
 def load_params(path=_PARAMS_FILE):
     with open(path, encoding="utf-8") as f:
