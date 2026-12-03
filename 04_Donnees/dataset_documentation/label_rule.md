@@ -1,71 +1,99 @@
-# Label rule (ALA-6), dataset v1
+# Label rule and evaluation protocol (ALA-6), v1.1
 
-**Status:** proposal by Alae (data owner), 3 Dec 2026. **Maroua's written approval is pending.** Until she approves, this rule is the reference used by the generator and the documentation, not an agreed team rule.
-**Applies to:** `04_Donnees/dataset_v1.csv` (schema: `04_Donnees/dataset_v1_schema.json`).
-**Implemented in:** `02_Code_Source/ia/dataset_generation/generate_v1.py`. The generator stops if `state_label` does not match the rule below applied to `d_true`.
+**Status:** proposal by Alae (data owner), 4 Dec 2026. **Maroua's written approval is pending.** Until she approves, this is the reference used by the generators, the shared loader and the documentation, not an agreed team rule.
+**Applies to:** `dataset_v2.csv` (evaluation dataset, DD-7) and `dataset_v1.csv` (frozen); same columns and labels.
+**Implemented in:**
+- the generators (`generate_v1.py`, `generate_v2.py`), which stop if `state_label` does not follow section 2;
+- the shared loader `02_Code_Source/ia/data_preprocessing/dataset_io.py`, which validates files, adds the section 3 flags and selects inputs by name.
 
-Tags: **[A]** assumption (no source), **[C]** contract value, **[M]** measured by a script.
+**Maroua's training and evaluation code is not in the repo yet**, so compatibility with it cannot be tested. Sections 3 and 4 are written to be implemented through `dataset_io`.
+
+Tags: **[A]** assumption, **[C]** contract value, **[M]** / **[M-syn]** measured by a script on (synthetic) data.
 
 ---
 
 ## 1. Ground truth
 
-Every row is one raw 256-sample window. Its labels come from **what the generator injected**, never from the computed features, so labels never depend on sensor noise.
+Every row is one raw 256-sample window. Labels come from **what the generator injected**, never from the computed features, so sensor noise never changes a label.
 
 | Hidden quantity | Meaning |
 |---|---|
-| `d_true` | Noise-free damage fraction `d = 1 - f_damaged / f_healthy(T)`. 0 outside crack sequences. In crack sequences `d = dmax·(i/(n-1))^1.5`, `dmax` drawn in [0.07, 0.12] [A]. |
-| injected shock | A damped sinusoid added to this window (peak 0.03 to 0.30 g) [A]. |
-| injected fault episode | 2 or 3 episodes of 5 to 12 consecutive rows inside a `sensor_fault` sequence [A]. |
+| `d_true` | Noise-free damage fraction `d = 1 − f_damaged / f_healthy(T)`. 0 outside crack sequences. In crack sequences `d = dmax·(i/(n−1))^1.5`, `dmax` in [0.07, 0.12] [A]. |
+| injected shock | Damped sinusoid added to this window, peak 0.03 to 0.30 g [A]. |
+| injected fault episode | Consecutive rows inside a `sensor_fault` sequence (v2: 3 non-overlapping episodes of 5 to 12 rows). |
 
 ## 2. Row labels
 
 | Column | Values | Rule |
 |---|---|---|
-| `state_label` | 0 Normal, 1 Surveillance, 2 Danger | `2` if `d_true ≥ 0.06`, else `1` if `d_true ≥ 0.02`, else `0`. Thresholds `D_SURVEILLANCE = 0.02`, `D_DANGER = 0.06` in `gen_config.py` [A]. |
-| `shock_label` | 0 / 1 | `1` iff a shock was injected in this window. |
-| `fault_type` | `none`, `stuck`, `dropout`, `spike`, `drift`, `crack_oor`, `crack_stuck` | Injected fault of this row; `none` outside fault episodes. |
-| `fault_sensor` | `none`, `mpu6050`, `crack` | Sensor affected; `none` iff `fault_type = none`. |
-| `regime` | `healthy`, `shock`, `sensor_fault`, `crack_progression` | Scenario of the **whole sequence**. It describes the sequence, not the row: most rows of a `shock` or `sensor_fault` sequence have no shock or fault. Never use `regime` as a row label. |
+| `state_label` | 0 Normal, 1 Surveillance, 2 Danger | `2` if `d_true ≥ 0.06`, else `1` if `d_true ≥ 0.02`, else `0` [A] |
+| `shock_label` | 0 / 1 | `1` iff a shock was injected in this window |
+| `fault_type` | `none`, `stuck`, `dropout`, `spike`, `drift`, `crack_oor`, `crack_stuck` | Injected fault on this row; `none` outside fault episodes |
+| `fault_sensor` | `none`, `mpu6050`, `crack` | Sensor affected; `none` iff `fault_type = none` |
+| `regime` | `healthy`, `shock`, `sensor_fault`, `crack_progression` | Scenario of the **whole sequence**, not a row label: most rows of a `shock` or `sensor_fault` sequence have no shock or fault. Never score against `regime`. |
 
-**Independence rule (D3).** `state_label` is the structural truth on **every** row, including shock and fault rows. A shock or a sensor fault never changes it: a shock inside a crack sequence keeps state 1 or 2 (84 such rows in v1 [M]).
+**Independence rule (D3).** `state_label` is the structural truth on **every** row, shock and fault rows included. A shock or a sensor fault never changes it; for example, 84 shock rows in v2 lie in state 1 or 2 [M].
 
-**Why relative thresholds.** v0 used absolute thresholds on `|f_hz - f_healthy_hz|` (0.15 / 0.40 Hz) applied to noisy values, so labels flipped from row to row and meant different damage levels in the two buildings (6.84 vs 9.10 Hz). A damage fraction is building-independent and noise-free. In v1, 2 % equals 0.137 Hz at 6.84 Hz and 0.182 Hz at 9.10 Hz.
+**Why a damage fraction, not v0's Hz thresholds.** v0 put absolute thresholds (0.15 / 0.40 Hz) on noisy frequencies, so labels flipped from row to row and meant different damage in the two buildings. A fraction is noise-free and building-independent: 2 % is 0.137 Hz at 6.84 Hz and 0.182 Hz at 9.10 Hz.
 
-**Why 2 % and 6 %** [A]. 2 % is close to the 0.15 Hz drop (2.2 % at 6.84 Hz) that the resolution test separates from healthy with a median of 12 single windows (94 % detected, 10 % false alarms [M-syn], `resolution_test.py`); smaller drops need longer aggregation. 6 % leaves a clear Surveillance band before Danger inside the simulated range `dmax` 7 to 12 %. Neither value is sourced. They may be tuned **on validation only**, then frozen before test, and the generator constants changed accordingly.
+**Why 2 % and 6 %** [A].
+- 2 % is close to the 0.15 Hz drop (2.2 % at 6.84 Hz) that a median of 12 single windows separates from healthy (94 % detected, 10 % false alarms [M-syn], `resolution_test.py`).
+- 6 % leaves a Surveillance band before Danger inside the simulated `dmax` range of 7 to 12 %.
 
-## 3. Derived flags (computed from the columns, not stored)
+Neither value is sourced. If they are tuned, that happens on validation only, then they are frozen before test, and the generator constants and this file change together.
+
+## 3. Derived flags (computed by `dataset_io.add_flags`, not stored)
 
 | Flag | Definition | Used for |
 |---|---|---|
-| `is_fault` | `fault_type != "none"` | Edge fault detector truth; Fog gate. v1 has **no `sensor_fault` column**: use this. |
-| `is_flagged` | `is_fault or shock_label == 1` | Windows the Fog must not use for the structural decision (Maroua treats shocks and faults as flagged). |
-| `is_damaged` | `state_label > 0` | Binary structural alarm. |
+| `is_fault` | `fault_type != "none"` | Fault-detector truth; Fog gate. There is **no `sensor_fault` column**. |
+| `is_flagged` | `is_fault or shock_label == 1` | Windows the Fog must not use for the structural decision |
+| `is_damaged` | `state_label > 0` | Binary structural alarm |
 
-## 4. Evaluation protocol (to apply in training/evaluation code)
+Shocks are flagged as well as faults. In a shock window `rms_g` and `peak_g` are dominated by the event, so the Fog should not mix it into a structural estimate. Maroua's pipeline also treats shocks as flagged (reported).
 
-1. **Split:** use the `split` column as is. Never a random split, never re-split by row.
-2. **Inputs:** select by name: `t_c, crack_mm, rms_g, peak_g, crest, f_hz` (`MODEL_INPUT_COLUMNS`). Never use `rh, f_healthy_hz, d_true, regime, fault_type, fault_sensor, shock_label, state_label, seq_id, bldg, ts_ms, split`.
-3. **Fitting:** scalers and temperature compensation are fitted on **train** only; thresholds and the aggregation length are tuned on **validation** only; **test** is used once.
-4. **Edge models** (4 features `rms_g, peak_g, crest, f_hz`): shock truth = `shock_label`, fault truth = `is_fault`, on every row.
+## 4. Evaluation protocol
+
+1. **Split:** use the `split` column. Never a random split, never a re-split by row.
+2. **Inputs:** `dataset_io.xy()` selects `t_c, crack_mm, rms_g, peak_g, crest, f_hz` by name. It refuses `rh, f_healthy_hz, d_true, regime, fault_type, fault_sensor, shock_label, state_label, seq_id, bldg, ts_ms, split`, and every column of `dataset_v2_sequences.csv`.
+3. **Fitting:** scalers and temperature compensation on **train** only. Thresholds, K and any hyper-parameter on **validation** only. **Test** used once, for the final configuration.
+4. **Edge models** (4 features): shock truth = `shock_label`, fault truth = `is_fault`, on every row. Report recall **per `fault_type`**; v2 guarantees every type in every split.
 5. **Fog structural state**, reported in two ways:
-   - **(a) Clean:** rows with `is_flagged` removed from evaluation **and** from the aggregation input. This measures the structural method alone.
-   - **(b) End-to-end:** the Fog gate uses the **Edge detector's flags**, not the truth. Rows the detector misses stay in the aggregation; rows it falsely flags are dropped. The score is computed on all non-truly-faulty rows. This measures the deployed chain.
-6. **Aggregated decisions (D4).** The Fog decision at row *i* uses only valid rows **up to and including i** in the same building and sequence: causal, no look-ahead. Its truth is `state_label` of row *i*. While fewer than *K* valid rows exist, the last state is kept (first decision = Normal). Each v1 row is a **single window**, so v1 measures single-window aggregation. The 4-spectra averaging of params v3 cannot be reproduced from v1 rows (see the dataset README, limitation L6). Start from *K* = 12 rows and tune *K* on validation.
-7. **Metrics:** per-class precision, recall and F1, macro-F1, and the confusion matrix. Accuracy alone is not reported: the classes are imbalanced by design (state 0 is 85 % of test rows [M]).
-8. **False-alarm rate (H1):** share of rows with `state_label = 0` and not `is_flagged` for which the Fog outputs state 1 or 2.
-9. **Ablations (D8):** every Fog model is reported with and without `crack_mm`, and frequency-only (ratio `f_hz / f_expected(T)`), with and without temperature compensation.
+   - **(a) Clean:** `is_flagged` rows removed from the aggregation input and from scoring. This measures the structural method alone.
+   - **(b) End-to-end:** the gate uses the **Edge detector's output**, not the truth. Missed flagged rows stay in the aggregation and falsely flagged rows are dropped. Scored on rows with `is_fault = False`, because a faulty sensor gives no structural information.
+6. **Aggregated decisions (D4, DD-4).**
+   - **Causality:** the decision at row *i* uses only valid rows **up to and including *i*** of the same sequence (each sequence is a separate time fragment).
+   - **Default aggregator:** the **median of the last K = 12 valid windows** (selected on validation, DD-4); K may be re-tuned on validation.
+   - **Before K valid rows exist**, there is no decision and the state stays Normal. These rows are **excluded from row-level scoring**; the delay metrics below still cover them.
+   - **Truth for scoring:** `state_label` of row *i*.
+7. **Metrics.**
+   - **Row level:** per-class precision, recall and F1; macro-F1; confusion matrix. Never accuracy alone: state 0 is 75 % of v2 test rows [M].
+   - **False-alarm rate H1:** share of valid rows with `state_label = 0` for which the Fog outputs 1 or 2. Working target **≤ 5 %** [A]; no project target is written in the repo.
+   - **Sequence false alarm:** share of non-crack sequences with at least one false alarm. This is what an operator sees.
+   - **Detection delay:** per crack sequence, the time from the first row with `state_label ≥ 1` (or 2) to the first alarm at that level, in dataset minutes (10 min per row). Also report the number of crack sequences never detected.
+8. **Ablations (D8), made measurable by v2.** Report every Fog model with and without `crack_mm`, frequency-only, and with and without temperature compensation. Also report two subsets, using `dataset_v2_sequences.csv` (evaluation only):
+   - **H1 on `benign_crack` sequences:** a model that leans on `crack_mm` will false-alarm here.
+   - **Recall on `no_crack_gauge` sequences:** a model that needs `crack_mm` will miss damage here.
 
-## 5. What this rule does not cover
+## 5. Not covered by this rule
 
-- **Persistence / hysteresis** is Fog logic (D4), not a label.
-- **Real damage** grows over months; crack sequences are accelerated to 20 h (120 rows). The labels describe a simulated scenario, not a calibrated building.
-- **Missing (`dropout`) or frozen (`stuck`) acceleration windows** have `crest = 0` and `f_hz = 0` by the contract's degenerate rule. Their `state_label` is still the structural truth, but no model can infer it from the features: they must be gated, which is what `is_flagged` does.
+- **Persistence and hysteresis** belong to Fog logic, not to labels. The 2-step confirmation was tested and is not needed at K = 12 (DD-4).
+- **Real damage** grows over months; crack sequences are accelerated to 20 h. Labels describe a simulated scenario, not a calibrated building.
+- **`stuck` / `dropout` windows** are degenerate (`crest = 0`, `f_hz = 0`). Their `state_label` is still the truth, but no model can infer it from them, which is why they are flagged.
 
-## 6. Approval
+## 6. Changes from v1.0 (3 Dec)
+
+- **Scope:** v2 added as the evaluation dataset; the rule now points to the shared loader.
+- **Sequence-level false alarm and detection delay** added. Row scores alone hid the lag of the aggregation and the alarms an operator would see.
+- **Aggregation:** the provisional "start from K = 12" became the median K = 12 selected by the study (DD-4). Rows before K valid windows are now excluded from row scoring; v1.0 scored them as Normal, which flattered large K.
+- **Protocol (b):** the scoring set is now stated (`is_fault = False`).
+- **Per-type fault recall and the v2 variant subsets** (`benign_crack`, `no_crack_gauge`) are required; v1 could not provide them.
+- **H1 target** made explicit as an assumption (≤ 5 %) instead of being implied.
+
+## 7. Approval
 
 | Who | What | Status |
 |---|---|---|
-| Alae | Proposal, implementation, automatic check | Done, 3 Dec 2026 |
+| Alae | Proposal, implementation, automatic checks | Done, 4 Dec 2026 |
 | Maroua | Written OK on sections 2 to 4, or requested changes | **Pending** |
 | Sabrina | Informed (labels are not contract fields) | Pending |
