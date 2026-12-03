@@ -19,12 +19,23 @@ def window(model, f, zeta):
     return C.SIGNAL_RMS_G * np.exp(rng.normal(0, C.SIGNAL_RMS_LOGSTD)) * resonator(rng, f, zeta=zeta) + rng.normal(0, C.MPU_NOISE_RMS_G, C.WINDOW)
 
 
-print(f"{'model':<18}{'f0':>6}{'std_f(Hz)':>11}{'TPR 1 win':>11}{'FPR 1 win':>11}{'TPR mean6':>11}{'FPR mean6':>11}")
+print(f"{'model':<18}{'f0':>6}{'std_f(Hz)':>11}{'TPR 1 win':>11}{'FPR 1 win':>11}{'TPR med6':>11}{'FPR med6':>11}")
+saved = {}
 for model, zeta in (("sine", 0), ("damped z=1%", .01), ("damped z=1.5%", .015), ("damped z=2%", .02)):
     for f0 in (6.84, 9.10):
         m = "sine" if model == "sine" else "damped"
         h = np.array([feat(window(m, f0, zeta))["f_hz"] for _ in range(NT)])
         d = np.array([feat(window(m, f0 - DROP, zeta))["f_hz"] for _ in range(NT)])
         thr = f0 - DROP / 2
-        h6, d6 = h[:NT // 6 * 6].reshape(-1, 6).mean(1), d[:NT // 6 * 6].reshape(-1, 6).mean(1)
+        h6, d6 = np.median(h[:NT // 6 * 6].reshape(-1, 6), axis=1), np.median(d[:NT // 6 * 6].reshape(-1, 6), axis=1)
         print(f"{model:<18}{f0:>6}{h.std():>11.3f}{(d<thr).mean():>11.2f}{(h<thr).mean():>11.2f}{(d6<thr).mean():>11.2f}{(h6<thr).mean():>11.2f}")
+        if model == "damped z=1.5%" and f0 == 6.84:
+            saved = (h, d, thr)
+
+print("\nAggregation (f0=6.84 Hz, z=1.5%, median over K windows):")
+print(f"{'K_windows':>10}{'std(Hz)':>10}{'Detected':>10}{'FalseAlarm':>12}")
+h, d, thr = saved
+for k in (1, 6, 12, 36, 72):
+    hk = h if k == 1 else np.median(h[:NT // k * k].reshape(-1, k), axis=1)
+    dk = d if k == 1 else np.median(d[:NT // k * k].reshape(-1, k), axis=1)
+    print(f"{k:>10}{hk.std():>10.3f}{(dk<thr).mean():>10.2f}{(hk<thr).mean():>12.2f}")
