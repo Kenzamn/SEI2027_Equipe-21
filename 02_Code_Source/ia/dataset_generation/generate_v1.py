@@ -103,26 +103,36 @@ def fault_rows(rng, n):
 
 def build(seed, feat):
     rng = np.random.default_rng(seed)
-    start = pd.Timestamp(C.START_DATE); rows = []; sid = 0
+    rng_extra = np.random.default_rng(seed + 1000)
+    start = pd.Timestamp(C.START_DATE, tz="UTC"); rows = []; sid = 0
     for bname, items in schedule(rng).items():
         b = C.BUILDINGS[bname]
         for split, reg, day0 in items:
             sid += 1; n = C.ROWS_PER_SEQ[reg]; off = rng.normal(0, C.T_SEQ_OFFSET_STD)
             base = max(0.05, rng.normal(C.CRACK_BASE_MEAN, C.CRACK_BASE_STD)); drift = 0.0
-            dmax = rng.uniform(*C.CRACK_DMAX_RANGE); fmark = fault_rows(rng, n) if reg == "fault" else [None] * n
+            dmax = rng.uniform(*C.CRACK_DMAX_RANGE); fmark = fault_rows(rng, n) if reg == "sensor_fault" else [None] * n
+            decoupled_thermal = (reg == "healthy") and (rng_extra.random() < C.DECOUPLED_THERMAL_PROB)
+            decoupled_no_crack = (reg == "crack_progression") and (rng_extra.random() < C.DECOUPLED_NO_CRACK_PROB)
+            drift_step = 0
             for i in range(n):
                 day = day0 + i * C.ROW_SPACING_MIN / 1440.0
                 T = temperature(rng, day, off); fh = f_healthy(b, T)
-                d = dmax * (i / (n - 1)) ** C.CRACK_SHAPE if reg == "crack" else 0.0
+                rh = round(float(np.clip(C.RH_BASE - (T - C.T_REF_C) + rng_extra.normal(0, C.RH_NOISE_STD), 0.0, 100.0)), 1)
+                d = dmax * (i / (n - 1)) ** C.CRACK_SHAPE if reg == "crack_progression" else 0.0
+                d_true = round(float(d), 6)
                 fd = fh * (1 - d)
-                shock = (reg == "shock" and rng.random() < C.SHOCK_ROW_PROB) or (reg == "crack" and rng.random() < C.SHOCK_IN_CRACK_PROB)
+                shock = (reg == "shock" and rng.random() < C.SHOCK_ROW_PROB) or (reg == "crack_progression" and rng.random() < C.SHOCK_IN_CRACK_PROB)
                 pk = None
                 if shock:
                     pk = rng.uniform(*(C.SHOCK_WEAK if rng.random() < C.SHOCK_WEAK_FRACTION else C.SHOCK_STRONG))
                 x = make_window(rng, fd, pk, disturbed=rng.random() < C.DISTURBANCE_PROB)
                 drift += rng.normal(0, C.CRACK_DRIFT_MM)
-                crack = base + C.CRACK_PER_DAMAGE_MM * d + C.CRACK_THERMAL_MM_PER_C * (T - C.T_REF_C) + drift + rng.normal(0, C.CRACK_NOISE_MM)
+                thermal_k = C.DECOUPLED_THERMAL_MM_PER_C if decoupled_thermal else C.CRACK_THERMAL_MM_PER_C
+                dmg_crack = 0.0 if decoupled_no_crack else C.CRACK_PER_DAMAGE_MM * d
+                crack = base + dmg_crack + thermal_k * (T - C.T_REF_C) + drift + rng.normal(0, C.CRACK_NOISE_MM)
                 ft, fs_ = fmark[i], ""
+                if ft != "drift":
+                    drift_step = 0
                 if ft:
                     fs_ = C.FAULT_TYPES[ft][0]
                     if ft == "stuck": x = np.full(C.WINDOW, 0.98)
@@ -130,56 +140,67 @@ def build(seed, feat):
                     elif ft == "spike":
                         for j in rng.choice(C.WINDOW, int(rng.integers(1, 4)), replace=False):
                             x[j] += rng.choice([-1, 1]) * rng.uniform(*C.SPIKE_G)
+                    elif ft == "drift":
+                        drift_step += 1
+                        crack = float(np.clip(crack + C.CRACK_FAULT_DRIFT_STEP_MM * drift_step,
+                                              C.CRACK_RANGE_MM[0] + 0.05, C.CRACK_RANGE_MM[1] - 0.05))
                     elif ft == "crack_oor": crack = float(rng.choice(C.CRACK_RANGE_MM))
                     elif ft == "crack_stuck": crack = base + 0.1   # frozen reading (indistinguishable without history)
                 f = feat(x)
-                state = 2 if d >= C.D_DANGER else 1 if d >= C.D_SURVEILLANCE else 0
-                rows.append(dict(seq_id=sid, building=bname, split=split, timestamp=(start + pd.Timedelta(days=day)).isoformat(timespec="seconds"),
-                                 regime=reg, temp_c=round(T, 2), crack_mm=round(max(crack, 0.0), 3),
+                state = 2 if d_true >= C.D_DANGER else 1 if d_true >= C.D_SURVEILLANCE else 0
+                ts_ms = int((start + pd.Timedelta(days=day)).timestamp() * 1000)
+                rows.append(dict(seq_id=sid, bldg=bname, ts_ms=ts_ms, t_c=round(T, 2), rh=rh,
+                                 crack_mm=round(max(crack, 0.0), 3),
                                  rms_g=f["rms_g"], peak_g=f["peak_g"], crest=f["crest"], f_hz=round(f["f_hz"], 4),
-                                 f_healthy_hz=round(fh, 4), state_label=state, shock_label=int(shock),
-                                 sensor_fault=int(ft is not None), fault_type=ft or "none", fault_sensor=fs_ or "none"))
+                                 f_healthy_hz=round(fh, 4), regime=reg,
+                                 fault_type=ft or "none", fault_sensor=fs_ or "none",
+                                 shock_label=int(shock), state_label=state, split=split, d_true=d_true))
     return pd.DataFrame(rows)[C.COLUMNS]
 
 
 def run_checks(df):
     err = []
+    if list(df.columns) != C.CONTRACT_COLUMNS:
+        err.append(f"output columns differ from contract: got {list(df.columns)} != expected {C.CONTRACT_COLUMNS}")
     g = df.groupby("seq_id")["split"].nunique()
     if (g > 1).any(): err.append("a seq_id appears in two splits")
-    df = df.assign(t=pd.to_datetime(df["timestamp"]))
-    for bname, d in df.groupby("building"):
+    df = df.assign(t=pd.to_datetime(df["ts_ms"], unit="ms", utc=True))
+    for bname, d in df.groupby("bldg"):
         r = d.groupby("split")["t"].agg(["min", "max"])
         for a, b in (("train", "val"), ("val", "test")):
             gap = (r.loc[b, "min"] - r.loc[a, "max"]).total_seconds() / 86400
             if gap < C.MIN_GAP_DAYS: err.append(f"{bname}: gap {a}->{b} = {gap:.2f} d < {C.MIN_GAP_DAYS}")
     for s in ("train", "val", "test"):
         d = df[df.split == s]
-        if set(d.building) != set(C.BUILDINGS): err.append(f"{s}: missing a building")
+        if set(d.bldg) != set(C.BUILDINGS): err.append(f"{s}: missing a building")
         if s != "train":
             if len(d) < C.MIN_ROWS_VAL_TEST: err.append(f"{s}: too few rows")
-            if d[d.regime == "crack"].seq_id.nunique() < C.MIN_CRACK_SEQ_VAL_TEST: err.append(f"{s}: <{C.MIN_CRACK_SEQ_VAL_TEST} crack sequences")
+            if d[d.regime == "crack_progression"].seq_id.nunique() < C.MIN_CRACK_SEQ_VAL_TEST: err.append(f"{s}: <{C.MIN_CRACK_SEQ_VAL_TEST} crack sequences")
             for name, cnt in (("state1", (d.state_label == 1).sum()), ("state2", (d.state_label == 2).sum()),
-                              ("shock", d.shock_label.sum()), ("fault", d.sensor_fault.sum())):
+                              ("shock", d.shock_label.sum()), ("fault", (d.fault_type != "none").sum())):
                 if cnt < C.MIN_EVENTS_PER_CLASS_VAL_TEST: err.append(f"{s}: class {name} has {cnt} rows")
-    tr = df[df.split == "train"].temp_c
+    tr = df[df.split == "train"].t_c
     for s_ in ("val", "test"):
-        d = df[df.split == s_].temp_c
+        d = df[df.split == s_].t_c
         if d.min() < tr.min() or d.max() > tr.max(): err.append(f"{s_}: temperature outside the train range (extrapolation)")
     bad = [c for c in C.MODEL_INPUT_COLUMNS if c in C.FORBIDDEN_INPUTS]
     if bad: err.append(f"forbidden columns listed as model input: {bad}")
     if C.COLUMNS[C.COLUMNS.index("rms_g"):C.COLUMNS.index("rms_g") + 4] != params_loader.FEATURE_ORDER: err.append("feature column order differs from contract (rms_g, peak_g, crest, f_hz)")
     if set(df.fault_type.unique()) - set(C.FAULT_TYPES) - {"none"}: err.append("unknown fault_type value")
-    if ((df.fault_type == "none") != (df.sensor_fault == 0)).any(): err.append("fault_type inconsistent with sensor_fault")
+    if ((df.fault_type == "none") != (df.fault_sensor == "none")).any(): err.append("fault_type inconsistent with fault_sensor")
+    expected_state = np.where(df.d_true >= C.D_DANGER, 2, np.where(df.d_true >= C.D_SURVEILLANCE, 1, 0))
+    if (df.state_label.to_numpy() != expected_state).any(): err.append("state_label inconsistent with d_true")
     if err: sys.exit("LEAKAGE/SPLIT CHECK FAILED:\n  - " + "\n  - ".join(err))
     print("All split and leakage checks passed.")
 
 
 def summary(df):
-    t = df.groupby("split").agg(rows=("seq_id", "size"), seqs=("seq_id", "nunique"), state1=("state_label", lambda s: (s == 1).sum()),
-                                state2=("state_label", lambda s: (s == 2).sum()), shock=("shock_label", "sum"), fault=("sensor_fault", "sum"))
+    t = df.assign(fault=(df.fault_type != "none").astype(int)).groupby("split").agg(
+        rows=("seq_id", "size"), seqs=("seq_id", "nunique"), state1=("state_label", lambda s: (s == 1).sum()),
+        state2=("state_label", lambda s: (s == 2).sum()), shock=("shock_label", "sum"), fault=("fault", "sum"))
     print(t.loc[["train", "val", "test"]].to_string())
-    print("temp_c range per split:"); print(df.groupby("split").temp_c.agg(["min", "max"]).round(1).to_string())
-    print("fault types:", df[df.sensor_fault == 1].fault_type.value_counts().to_dict())
+    print("t_c range per split:"); print(df.groupby("split").t_c.agg(["min", "max"]).round(1).to_string())
+    print("fault types:", df[df.fault_type != "none"].fault_type.value_counts().to_dict())
 
 
 def check_columns(df, v0_path):
