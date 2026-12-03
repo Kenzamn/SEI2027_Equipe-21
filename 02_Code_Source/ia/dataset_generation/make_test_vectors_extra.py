@@ -6,7 +6,6 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
-from scipy.signal import lfilter
 
 HERE = Path(__file__).resolve().parent
 CODE = HERE.parents[1]                                   # 02_Code_Source
@@ -16,19 +15,11 @@ sys.path.insert(0, str(PRE))
 import gen_config as C
 import params_loader
 import features_reference as R
+from generate_v1 import resonator       # single definition of the window model (was duplicated here)
 
 P = params_loader.load()
 ROUND_DEC = 7
 MARGIN_FRAGILE = 1.10
-
-
-def resonator(rng, f, n=C.WINDOW, zeta=C.ZETA, fs=C.FS_HZ):
-    w = 2 * np.pi * f / fs
-    r = np.exp(-zeta * w)
-    th = w * np.sqrt(1 - zeta ** 2)
-    e = rng.standard_normal(n + 800)
-    x = lfilter([1.0], [1.0, -2 * r * np.cos(th), r * r], e)[800:]
-    return x / x.std()
 
 
 def peak_info(x):
