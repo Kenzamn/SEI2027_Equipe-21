@@ -5,7 +5,8 @@
 **Owner:** Alae (Data role), Team 21. **Version of this document:** 2.0, 4 December 2026.
 **Companion files:**
 - [label_rule.md](label_rule.md): labels and evaluation protocol;
-- [decisions.md](decisions.md): decision record DD-1 to DD-7, options compared;
+- [decisions.md](decisions.md): decision record DD-1 to DD-8, options compared;
+- [z24_note.md](z24_note.md): Z24 benchmark, sources for the temperature model, limits;
 - [fog_aggregation_results_v2.md](fog_aggregation_results_v2.md): generated study results;
 - `../dataset_v2_schema.json` / `../dataset_v1_schema.json`: machine-readable column lists;
 - `02_Code_Source/contract/params.json`: the feature contract.
@@ -19,7 +20,7 @@
 - **[M]** measured by a script on these files;
 - **[M-syn]** measured on synthetic data, not on a real building.
 
-**No parameter is [S] yet**: nothing here may be presented as a literature value until the Z24 note (ALA-2) provides citations.
+**Sourcing status:** the temperature model is now **consistent with sourced values for concrete** ([z24_note.md](z24_note.md)). No source was found for masonry, so every parameter is still [A] for our buildings. Never present a value as a masonry literature value.
 
 ---
 
@@ -101,7 +102,7 @@ Ranges are observed on v2 [M], not physical limits. Roles: **input** = default m
 | Sampling rate, window | 100 Hz, 256 samples, no overlap | [C] | `params.json` |
 | Hann, band, refinement, degenerate rule, tolerances | symmetric Hann, 1 to 20 Hz, log-parabola, `rms < 1e-6`, 1e-3 rel / 0.01 Hz | [C] | `params.json` |
 | f0 building1 / building2 | 6.84 / 9.10 Hz | [A] | Inside the 2 to 15 Hz scope of Jalon 1; no source |
-| Temperature slope | −0.10 / −0.12 %/°C, linear | [A] | ALA-2 (Z24 note) to give a cited range |
+| Temperature slope | −0.10 / −0.12 %/°C, linear | [A], consistent with [S] for concrete | Concrete: −0.11 to −0.15 %/°C (Xia et al. 2012); linear above 0 °C as on Z24 (Peeters & De Roeck 2001). No masonry source. Results insensitive to the slope (DD-8, [z24_note.md](z24_note.md)) |
 | Temperature model | 19.5 ± 6 (season), ± 2.5 (day), offset σ 1.0, noise σ 0.3 °C | [A] | Algiers climate source to cite |
 | Humidity | `55 − (t_c − 20)` + N(0, 2) % | [A] | Not an input |
 | Damping ζ | 1.5 % | [A] | Masonry ambient-vibration source to cite |
@@ -196,7 +197,7 @@ Full tables: [fog_aggregation_results_v2.md](fog_aggregation_results_v2.md).
 
 | # | Limitation | Effect | Status |
 |---|---|---|---|
-| L1 | Synthetic data; every physical parameter is [A] | Scores do not transfer to a real building | State it with every result. ALA-2 (Z24) can source the temperature method only: Z24 is a **concrete bridge**, not masonry |
+| L1 | Synthetic data; physical parameters are [A] for masonry | Scores do not transfer to a real building | State it with every result. Z24 (a **concrete bridge**) sources only the temperature method; Z24 data cannot be redistributed ([z24_note.md](z24_note.md)) |
 | L2 | Two buildings with fixed f0 | A model can memorise each building's frequency | `bldg` forbidden as an input; report per building |
 | L3 | Crack sequences accelerated (20 h) and independent | Not the same wall degrading over months | Documented as a scenario, not a prognosis |
 | L4 | `crack_mm` encodes `d` by construction | Scores with `crack_mm` are optimistic | **Mitigated in v2**: decoupled subsets in every split (section 5); D8 ablation required |
@@ -230,5 +231,5 @@ python ../tests/run_data_tests.py                            # 12 tests: reprodu
 | Crack gauge range | Sabrina, Yasmine | 5 mm provisional (DD-3) |
 | Fog aggregation: median K = 12 | Maroua, Kaouther | Selected by the study (DD-4); to adopt in the Fog step |
 | params v3 (4-spectra averaging) | Sabrina, Yasmine | Not adopted; v3 dataset needed if adopted (L6) |
-| Z24 note and temperature-slope citation (ALA-2) | Alae | Not started; no parameter is [S] |
+| Z24 note (ALA-2) | Alae | **Done** ([z24_note.md](z24_note.md)); a masonry-specific temperature source is still missing |
 | C++ feature parity on 45 vectors (IT-8) | Yasmine | Pending; Python side 45/45 |

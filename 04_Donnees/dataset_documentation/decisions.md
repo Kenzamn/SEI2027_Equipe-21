@@ -129,3 +129,20 @@ See [label_rule.md](label_rule.md), "Changes" section. **Pending:** Maroua's wri
 
 This updates D7 ("v1 is the only evaluation dataset"). v1 has the gaps of DD-1 in its test set, and v2 fixes them without changing physics, columns or labels. v1 stays in the repo, byte-reproducible (the test suite checks it), for comparison with any result already computed on it.
 **Pending:** Maroua to switch her evaluation to `dataset_v2.csv` through `dataset_io.load("v2")`.
+
+## DD-8. Temperature slopes kept after the Z24 review (4 Dec)
+
+**Evidence** ([z24_note.md](z24_note.md)):
+- Concrete frequencies fall by −0.11 to −0.15 %/°C (Xia et al. 2012).
+- Z24 is linear above 0 °C, with a bilinear knee at 0 °C caused by the asphalt (Peeters & De Roeck 2001, as reported).
+- No source for masonry was found.
+
+**Options:**
+- **(A)** Move the v2 slopes into the concrete range (for example −0.12 / −0.15) and regenerate.
+- **(B)** Keep −0.10 / −0.12, retagged "[A], consistent with [S] for concrete".
+
+**Chosen: B.** Our values already sit at the edge of the only sourced range, and that range is for concrete, not masonry. Moving them would trade one unsourced number for another and churn every published figure.
+
+A sensitivity run backs this: regenerating v2 with −0.15 or −0.05 %/°C gives the same Fog choice (median K = 12, test macro-F1 0.886 and 0.880 vs 0.898; H1 2.4 to 2.6 %), because the Fog fits its own compensation on train [M-syn].
+
+**Revisit** if a masonry source appears.
