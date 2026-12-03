@@ -181,6 +181,33 @@ def test_vectors_extra_stable():
 
 
 @test
+def edge_test_data_h():
+    import make_test_data_h as M
+    committed = (IA.parent / "edge" / "test_data.h").read_text(encoding="utf-8")
+    run(["make_test_data_h.py", "--out", str(TMP / "t.h")], GEN)
+    assert (TMP / "t.h").read_text(encoding="utf-8") == committed, "committed test_data.h is stale: re-run make_test_data_h.py"
+    rows = M.parse(committed)
+    df = dio.load("v2"); codes = {v: k for k, v in M.FAULT_CODES.items()}
+    for r in rows:
+        f, (shock, ft, state, cls, sid) = r[:4], r[4:]
+        c = df[(df.seq_id == sid)]
+        assert (c.split == "test").all(), f"seq {sid} is not in the test split"
+        m = c[np.isclose(c.rms_g, f[0], rtol=1e-6, atol=1e-12) & np.isclose(c.f_hz, f[3], rtol=1e-6, atol=1e-9)
+              & np.isclose(c.peak_g, f[1], rtol=1e-6, atol=1e-12) & np.isclose(c.crest, f[2], rtol=1e-6, atol=1e-9)]
+        assert len(m) >= 1, f"row of seq {sid} not found in dataset_v2.csv"
+        # degenerate windows (stuck/dropout) share identical features: accept if one matching row has these labels
+        ok = ((m.shock_label == shock) & (m.fault_type == codes[ft]) & (m.state_label == state)).any()
+        assert ok, f"labels differ for seq {sid}"
+    cls = pd.Series([r[7] for r in rows]).value_counts()
+    assert cls.nunique() == 1 and len(cls) == 3, f"classes not balanced: {cls.to_dict()}"
+    assert {r[5] for r in rows if r[7] == 2} == set(range(1, 7)), "not every fault type exported"
+    r = subprocess.run([sys.executable, "make_test_data_h.py", "--flash-budget-kb", "0.5", "--out", str(TMP / "x.h")],
+                       cwd=GEN, capture_output=True, text=True)
+    assert r.returncode != 0 and "budget" in (r.stdout + r.stderr), "flash budget guard did not fire"
+    return f"({len(rows)} rows match the CSV, test split only, 3 balanced classes, 6 fault types, budget guard works)"
+
+
+@test
 def fog_study_runs():
     out = run([str(EVAL / "fog_aggregation_study.py"), "--version", "v2", "--out", str(TMP / "fog.md")], EVAL)
     sel = [l for l in out.splitlines() if l.startswith("**Selected")]

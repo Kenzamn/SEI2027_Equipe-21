@@ -146,3 +146,21 @@ This updates D7 ("v1 is the only evaluation dataset"). v1 has the gaps of DD-1 i
 A sensitivity run backs this: regenerating v2 with −0.15 or −0.05 %/°C gives the same Fog choice (median K = 12, test macro-F1 0.886 and 0.880 vs 0.898; H1 2.4 to 2.6 %), because the Fog fits its own compensation on train [M-syn].
 
 **Revisit** if a masonry source appears.
+
+## DD-9. Edge test header `test_data.h` (ALA-7, 4 Dec)
+
+**Purpose.** An on-device check of the Edge shock and sensor-fault logic against labelled rows (hand-off H7).
+
+**Choices:**
+- **Test split only.** The Edge models are fitted and tuned on train/val.
+- **Three balanced classes:** normal (no shock, no fault), shock, fault. The Edge's jobs are shock **and** fault detection (D2), so "normal vs shock only" (the older plan) would leave the fault path untested. Faults are spread over all 6 types and every class over both buildings; the selection is deterministic (seed 2027).
+- **Content:** the 4 contract features in contract order + `shock_label`, `fault_type` code, `state_label` and `seq_id` for traceability.
+- **Default size:** 20 rows per class = 60 rows, about 1.3 KB of flash data (header text 5.7 KB). `--per-class` changes it.
+- **Flash budget 8 KB, provisional [A].** The generator refuses to write a larger table. The reported Edge limit is < 100 KB for the model, and the table must stay a small part of it.
+
+**Alternatives rejected:**
+- Raw 256-sample windows: 1 KB each, and contrary to D2 (the Edge consumes features).
+- Random rows without balancing: shocks and faults would be rare.
+
+**Pending:** Yasmine's real Flash limit, and confirmation that `test_row_t` suits the firmware.
+**Note:** stuck MPU windows export `rms_g ≈ 3e-16` (the float64 residue of removing the mean of a constant). This is the degenerate case already covered by IT-8 vector `flat_float_residue`.

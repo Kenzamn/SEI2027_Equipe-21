@@ -5,7 +5,7 @@
 **Owner:** Alae (Data role), Team 21. **Version of this document:** 2.0, 4 December 2026.
 **Companion files:**
 - [label_rule.md](label_rule.md): labels and evaluation protocol;
-- [decisions.md](decisions.md): decision record DD-1 to DD-8, options compared;
+- [decisions.md](decisions.md): decision record DD-1 to DD-9, options compared;
 - [z24_note.md](z24_note.md): Z24 benchmark, sources for the temperature model, limits;
 - [fog_aggregation_results_v2.md](fog_aggregation_results_v2.md): generated study results;
 - `../dataset_v2_schema.json` / `../dataset_v1_schema.json`: machine-readable column lists;
@@ -216,7 +216,7 @@ From `02_Code_Source/ia/dataset_generation/` (Python 3.13; numpy, scipy, pandas)
 python generate_v2.py            # v2 + sequences, all v1 and v2 checks
 python generate_v1.py            # frozen v1 (only to verify it is unchanged)
 python ../evaluation/fog_aggregation_study.py --version v2   # regenerates fog_aggregation_results_v2.md
-python ../tests/run_data_tests.py                            # 12 tests: reproducibility, schema, leakage, coverage, vectors
+python ../tests/run_data_tests.py                            # 13 tests: reproducibility, schema, leakage, coverage, vectors, Edge header
 ```
 
 `run_data_tests.py` regenerates both datasets and compares them byte for byte (line endings normalised) with the committed files. It fails if a parameter change has not been regenerated and documented. After any change to `gen_config_v2.py`, regenerate v2, the schema ranges and the Fog results, then update sections 4, 5 and 7.
