@@ -1,0 +1,75 @@
+# InfraSense - local stack (Fog + Cloud infrastructure)
+name: infrasense
+
+services:
+  mosquitto:                      # MQTT broker: Edge (ESP32) -> Fog
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./fog/mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  timescaledb:                    # time-series storage (telemetry + alerts)
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./cloud/database/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  grafana:                        # dashboard
+    image: grafana/grafana:11.2.0
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./cloud/dashboard/provisioning:/etc/grafana/provisioning:ro
+
+  # ---- To enable once the code exists (each folder needs a Dockerfile) ----
+  # fog:                          # MQTT subscriber, temperature compensation, anomaly detection
+  #   build: ./fog
+  #   depends_on:
+  #     mosquitto: {condition: service_healthy}
+  #     timescaledb: {condition: service_healthy}
+  #   environment:
+  #     MQTT_HOST: mosquitto
+  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB}
+  # api:                          # Cloud REST API
+  #   build: ./cloud/api
+  #   depends_on:
+  #     timescaledb: {condition: service_healthy}
+  #   environment:
+  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@timescaledb:5432/${POSTGRES_DB}
+  #   ports: ["8000:8000"]
+
+volumes:
+  mosquitto_data:
+  db_data:
+  grafana_data:
