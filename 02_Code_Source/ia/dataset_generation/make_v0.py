@@ -50,7 +50,7 @@ cols = ["seq_id", "bldg", "ts_ms", "t_c", "rh", "crack_mm", "rms_g", "peak_g",
         "crest", "f_hz", "f_healthy_hz", "regime", "shock_label", "state_label", "split"]
 df = pd.DataFrame(rows)[cols]
 
-out = Path(__file__).resolve().parent / "dataset_v0.csv"
+out = Path(__file__).resolve().parents[3] / "04_Donnees" / "dataset_v0.csv"   # single CSV location (D7)
 df.to_csv(out, index=False)
 print("saved", out, "->", len(df), "rows")
 print(df.groupby(["split", "regime"]).size().unstack(fill_value=0))

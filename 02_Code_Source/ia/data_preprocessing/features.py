@@ -25,9 +25,16 @@ import numpy as np
 
 _PARAMS_FILE = Path(__file__).resolve().parents[2] / "contract" / "params.json"
 
+_PARAMS_CACHE = {}
+
+
 def load_params(path=_PARAMS_FILE):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    """Read params.json once per path (features() is called for every window)."""
+    key = str(path)
+    if key not in _PARAMS_CACHE:
+        with open(path, encoding="utf-8") as f:
+            _PARAMS_CACHE[key] = json.load(f)
+    return _PARAMS_CACHE[key]
 
 
 def hann(n):
