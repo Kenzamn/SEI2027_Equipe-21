@@ -216,6 +216,7 @@ From `02_Code_Source/ia/dataset_generation/` (Python 3.13; numpy, scipy, pandas)
 python generate_v2.py            # v2 + sequences, all v1 and v2 checks
 python generate_v1.py            # frozen v1 (only to verify it is unchanged)
 python ../evaluation/fog_aggregation_study.py --version v2   # regenerates fog_aggregation_results_v2.md
+python make_test_data_h.py       # Edge test header 02_Code_Source/edge/test_data.h (DD-9)
 python ../tests/run_data_tests.py                            # 13 tests: reproducibility, schema, leakage, coverage, vectors, Edge header
 ```
 
@@ -233,3 +234,4 @@ python ../tests/run_data_tests.py                            # 13 tests: reprodu
 | params v3 (4-spectra averaging) | Sabrina, Yasmine | Not adopted; v3 dataset needed if adopted (L6) |
 | Z24 note (ALA-2) | Alae | **Done** ([z24_note.md](z24_note.md)); a masonry-specific temperature source is still missing |
 | C++ feature parity on 45 vectors (IT-8) | Yasmine | Pending; Python side 45/45 |
+| Flash limit for `edge/test_data.h` (ALA-7) | Yasmine | 60 rows, ~1.3 KB under a provisional 8 KB budget (DD-9) |
